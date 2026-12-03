@@ -15,6 +15,13 @@ jobs:
       - name: Build portable application
         shell: pwsh
         run: ./source/build.ps1
+      - name: Collector needs no Visual C++ Redistributable
+        shell: pwsh
+        run: |
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$PWD/TokenTaskbar.Collector.exe"))
+          if ($text -match '(?i)vcruntime\d+\.dll|msvcp\d+\.dll') { throw "Collector depends on $($Matches[0])" }
+          & ./TokenTaskbar.Collector.exe --bench
+          if ($LASTEXITCODE -ne 0) { throw 'Collector did not run' }
       - name: Collector tests
         shell: pwsh
         run: |

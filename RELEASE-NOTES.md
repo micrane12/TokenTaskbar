@@ -1,5 +1,9 @@
 # TokenTaskbar preview
 
+## v0.2.1
+
+Fixes v0.2.0 on PCs without the Microsoft Visual C++ Redistributable: the collector needed its `VCRUNTIME140.dll` and could not start there, leaving the widget without readings. The collector now carries everything it needs.
+
 ## v0.2.0
 
 The background collector is rewritten in Rust as a single native file. It shows the same numbers, keeps the same settings and data files, and needs nothing installed.

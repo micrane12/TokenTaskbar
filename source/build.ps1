@@ -9,6 +9,8 @@ if ($LASTEXITCODE -ne 0) { throw 'C# compilation failed' }
 
 # The collector is a single native executable built from source\collector (Rust).
 $env:CARGO_TARGET_DIR = Join-Path $scratchRoot 'cargo'
+# Link the C runtime into the exe so it does not need the Visual C++ Redistributable.
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
 $cargo = (Get-Command cargo -ErrorAction SilentlyContinue).Source
 if (-not $cargo) { $cargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe' }
 if (-not (Test-Path -LiteralPath $cargo)) { throw 'Rust is not installed. Install it from https://rustup.rs and run this again.' }
