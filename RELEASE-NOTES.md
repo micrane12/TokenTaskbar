@@ -1,5 +1,16 @@
 # TokenTaskbar preview
 
+## v0.2.0
+
+The background collector is rewritten in Rust as a single native file. It shows the same numbers, keeps the same settings and data files, and needs nothing installed.
+
+- Starts about four times faster: the first reading arrives in about 0.4 s instead of 1.7 s, so **Refresh** feels immediate.
+- Reads a week of Claude Code and Codex logs in a third of the time or less, and each 10-second check does half the work.
+- The download shrinks from a 2.4 MB launcher plus a 27 MB Python runtime to one file under 1 MB.
+- The sign-in log lists running Claude programs without starting `tasklist` each time.
+
+`_internal` now holds only a placeholder so that the updater in v0.1.14 and earlier accepts this package; the next update removes the old Python files from it.
+
 ## v0.1.14
 
 When the Claude card shows *Sign-in required*, **Reconnect** now runs `claude auth login`. Complete sign-in in your browser. TokenTaskbar checks the renewed credentials on its next account check and refreshes the taskbar when Claude returns a new usage reading.

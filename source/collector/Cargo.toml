@@ -1,0 +1,25 @@
+[package]
+name = "tokentaskbar-collector"
+version = "0.2.0"
+edition = "2021"
+description = "Token Taskbar background collector: local token counters and account quotas, reported over stdout."
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+memchr = "2"
+sha2 = "0.10"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinHttp",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Time",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true

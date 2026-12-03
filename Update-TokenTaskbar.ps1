@@ -71,6 +71,9 @@ try {
     $stopped = $true
     $replaced = $true
     foreach ($name in $items) { Copy-Item -LiteralPath (Join-Path $source $name) -Destination $root -Recurse -Force }
+    # Since v0.2.0 the collector is one native file; drop the old Python runtime from _internal.
+    Get-ChildItem -LiteralPath (Join-Path $root '_internal') -Force -ErrorAction SilentlyContinue |
+        Where-Object Name -ne 'README.txt' | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     Start-Process -FilePath $app -WorkingDirectory $root -WindowStyle Hidden
     $stopped = $false
     Write-Host "Updated to $($release.tag_name). Settings, cache and startup shortcuts were preserved."

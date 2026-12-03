@@ -5,25 +5,27 @@ Portable Windows 11 x64 taskbar widget for Claude and Codex account usage.
 ## Run on another Windows PC
 
 1. Extract the entire ZIP into a writable folder.
-2. Run `TokenTaskbar.exe`. Keep `TokenTaskbar.Collector.exe` and `_internal` beside it.
+2. Run `TokenTaskbar.exe`. Keep `TokenTaskbar.Collector.exe` beside it. (`_internal` only holds a placeholder for older updaters.)
 3. Claude and Codex appear together. Each compact chip shows five-hour usage and reset time, followed by weekly usage and reset time. Close panel keeps the widget running; Quit widget exits it. Running the executable again opens the existing panel.
 4. After the first launch, press the Windows key and search **Token Timer** or **TokenTaskbar**. The app creates a **Token Timer - TokenTaskbar** shortcut in your personal Start menu, with its orange/blue application icon. Windows Search may take a moment to index it. If you move the extracted folder, run the executable from its new location once to repair the shortcut.
 
 Start menu registration does not enable Start with Windows. To remove the portable app, turn off Start with Windows if enabled, quit it, remove **Token Timer - TokenTaskbar** from your Start menu Programs folder, and delete the extracted folder.
 
-Python and Windhawk do not need to be installed. The included collector carries its Python runtime; the UI uses Windows' .NET Framework. Target: Windows 11 x64, standard horizontal primary taskbar. ARM64, other Windows versions, secondary monitors, and customized taskbars have not been verified. This unsigned development build may receive a Windows reputation prompt.
+Python and Windhawk do not need to be installed. The collector is a single native executable (under 1 MB); the UI uses Windows' .NET Framework. Target: Windows 11 x64, standard horizontal primary taskbar. ARM64, other Windows versions, secondary monitors, and customized taskbars have not been verified. This unsigned development build may receive a Windows reputation prompt.
 
 Each PC uses its **own** existing Codex / Claude Code sign-in and local usage records. This package contains no account credentials, chat histories, or usage snapshots. Monitoring another PC from this PC is not implemented. Startup registration is optional through Settings. No installer or firewall rule is required.
 
 ## Structure
 
 - `source/TokenTaskbar.cs`: native Windows Forms app, simultaneous provider chips, usage popup, taskbar attachment and layout-gap calculation.
-- `source/worker.py`: background data coordinator; sends summary JSON to the app over a private stdout pipe.
-- `source/collector.py`: copied from your Token Timer project; reads local token counters.
-- `source/signin_watch.py`: read-only watch on Claude Code's sign-in file; reports the sign-in expiry and logs renewals/sign-outs to `data/claude-signin.log` (no tokens).
-- `source/cc_account.py` and `codex_account.py`: copied from your Chat Bridge project; read provider account percentages with caching and backoff.
-- `source/build.ps1`: reproducible UI build and collector packaging.
-- `source/test_*.py`: existing collector tests plus quota validation tests.
+- `source/collector/` (Rust): the background collector, `TokenTaskbar.Collector.exe`. It sends one summary JSON line to the app over a private stdout pipe every 10 seconds.
+  - `main.rs`: coordinator, Chat Bridge sharing, quota cache, widget summary.
+  - `scan.rs`: local token counters from Claude Code and Codex session logs. Reads each log incrementally and skips prompt text without decoding it.
+  - `accounts.rs`: provider account percentages with caching and backoff, over Windows' own HTTPS stack (WinHTTP).
+  - `renew.rs`: opt-in Claude sign-in renewal. `signin.rs`: read-only watch on Claude Code's sign-in file; reports the sign-in expiry and logs renewals/sign-outs to `data/claude-signin.log` (no tokens).
+- `source/build.ps1`: reproducible UI and collector build.
+
+The collector was rewritten from Python in v0.2.0 with the same behaviour and data files. On this PC it reads a week of logs (433 MB) in 0.35 s instead of 1.2–3.7 s, starts in about 0.4 s instead of 1.7 s, and ships as one 0.9 MB file instead of a 2.4 MB launcher plus a 27 MB Python runtime.
 
 The taskbar uses the chosen minimal lanes design, with orange Claude and blue Codex bars. Both agents remain visible. Percentages sit immediately to the right of their bars, vertically centred; reset countdowns sit below. The 5h/Week labels are removed from the taskbar: the first pool is the short window and the second is weekly. The detail panel and tooltip identify each pool. Official app icons are embedded in the executable. Bars mean **quota used**. Account quotas and this-PC token totals are separate measurements. `*` marks a last-known quota. `—` means no valid reading; weekly or model-specific data never substitutes for a missing five-hour pool.
 
@@ -31,7 +33,7 @@ When Chat Bridge is running on this PC at its default localhost port, the collec
 
 ## Verified and unfinished
 
-Verified: C# compilation; standalone collector packaging; seventeen Python tests; layout gap/overlap tests; live Codex responses and shared last-known Claude counters. Regression tests cover both Claude response formats, missing/scoped pools, inactive-but-reported pools, shared-source fallback and cache contents. Inactive pool metadata does not invalidate an otherwise usable reported counter and reset time. Claude's provider endpoint is currently rate-limited; its Bridge cache supplies the last-known readings with an explicit stale label.
+Verified: C# compilation; standalone collector build; 43 collector tests (`cargo test`); layout gap/overlap tests; live Codex responses and shared last-known Claude counters. Regression tests cover both Claude response formats, missing/scoped pools, inactive-but-reported pools, shared-source fallback and cache contents. Inactive pool metadata does not invalidate an otherwise usable reported counter and reset time. Claude's provider endpoint is currently rate-limited; its Bridge cache supplies the last-known readings with an explicit stale label.
 
 The taskbar widget uses a per-pixel transparent layered child window rather than painting a rectangular background. It attaches inside the Windows.UI.Composition.DesktopWindowContentBridge content host, and maintains its child z-order without becoming globally topmost. The current build was seen on the desktop with the taskbar background visible through it. The widget scales to your size preference and taskbar height. The drawing surface uses 4× supersampling, grayscale text antialiasing and 256px source icons; transparency/antialiasing checks pass at normal and 150% scale.
 
@@ -43,9 +45,9 @@ See `RELEASING.md` for the build and GitHub release process.
 
 ## Build
 
-On a Windows x64 development PC with Python 3.11+ and PyInstaller installed, run `source/build.ps1` in PowerShell. The script uses the Windows .NET Framework C# compiler. Building needs Python; using the packaged app does not.
+On a Windows x64 development PC with Rust (rustup, stable) installed, run `source/build.ps1` in PowerShell. The script uses the Windows .NET Framework C# compiler and Cargo. Building needs Rust; using the packaged app does not.
 
-Run `python -m unittest discover -s source -v` from this folder. Run `TokenTaskbar.exe --test` for gap-placement, overlap, alpha transparency, antialiasing, scaled rendering and icon assertions; it writes `layout-test.txt`. With the regular widget closed, `--test-recovery` runs an approximately 19-second check that replaces only its own HWND three times, verifies same-process reattachment, writes `recovery-test.txt` and quits. `--diagnose` writes `taskbar-host.txt` showing the native taskbar ancestry and widget position. `lifecycle.log` records process/window lifecycle events to distinguish real exits from hiding. These diagnostics and personal usage cache are excluded from the ZIP. Any older settings.json is ignored; preferences are set in widget-settings.json through the Settings panel.
+Run `cargo test --release --manifest-path source/collector/Cargo.toml` from this folder. `TokenTaskbar.Collector.exe --once` prints one summary; `--bench` times a cold and a warm log scan; `--accounts` asks both providers directly and prints their state (never tokens). Run `TokenTaskbar.exe --test` for gap-placement, overlap, alpha transparency, antialiasing, scaled rendering and icon assertions; it writes `layout-test.txt`. With the regular widget closed, `--test-recovery` runs an approximately 19-second check that replaces only its own HWND three times, verifies same-process reattachment, writes `recovery-test.txt` and quits. `--diagnose` writes `taskbar-host.txt` showing the native taskbar ancestry and widget position. `lifecycle.log` records process/window lifecycle events to distinguish real exits from hiding. These diagnostics and personal usage cache are excluded from the ZIP. Any older settings.json is ignored; preferences are set in widget-settings.json through the Settings panel.
 
 The reused Bridge account readers use provider usage endpoints that may change. They read existing access tokens for requests to their respective provider, but do not refresh, rotate, or export credentials. They are copied modules rather than live dependencies on `C:\Dev`.
 
