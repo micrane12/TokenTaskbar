@@ -15,8 +15,8 @@ using System.Web.Script.Serialization;
 using System.Windows.Automation;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("0.2.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.2.1.0")]
+[assembly: System.Reflection.AssemblyVersion("0.2.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.2.0")]
 static class AppVersion {
     public static string Display {get {return "v"+typeof(AppVersion).Assembly.GetName().Version.ToString(3);}}
 }
@@ -855,6 +855,10 @@ class Detail : Form {
         AcceptButton=showSettings ? settings.SaveButton : null;
         Invalidate();
     }
+    internal static bool NeedsClaudeLogin(Provider p, double now) {
+        return p!=null && (p.state=="no-credentials" || p.state=="auth-rejected" ||
+            (p.loginExpires>0 && p.loginExpires<=now));
+    }
     void RenewLogin(string provider) {
         // Delegate authentication to the installed CLI; never handle credentials here.
         // Opening Claude Code allows its own session renewal; do not force a
@@ -863,9 +867,9 @@ class Detail : Form {
         // it), /usage cannot fix anything and Claude Code does not offer a sign-in
         // by itself, so start the CLI sign-in flow.
         var claude=widget.FindProvider("claude");
-        bool signedOut=claude!=null && (claude.state=="no-credentials" || claude.state=="auth-rejected");
+        bool signedOut=NeedsClaudeLogin(claude,Art.Now);
         string claudeStep=signedOut ?
-            "Write-Host 'Claude Code is signed out. Finish the sign-in in your browser.'; & $path auth login" :
+            "Write-Host 'Finish signing in to Claude Code on this PC in your browser.'; & $path auth login" :
             "Write-Host 'Claude Code will reconnect using its saved session. If it asks you to sign in, type /login. Use /exit when finished.'; & $path /usage";
         string command=provider=="claude" ?
             "$cli=Get-Command claude -ErrorAction SilentlyContinue | Select-Object -First 1; "+
@@ -922,7 +926,7 @@ class Detail : Form {
         if(p.loginExpires>0) {
             double left=p.loginExpires-Art.Now;
             var when=DateTimeOffset.FromUnixTimeMilliseconds((long)(p.loginExpires*1000)).ToLocalTime();
-            if(left<=0) parts.Add(Tuple.Create("Sign-in expired · run /login in Claude Code",true));
+            if(left<=0) parts.Add(Tuple.Create("Sign-in expired · click Reconnect",true));
             else parts.Add(Tuple.Create("Sign-in valid until "+when.ToString("ddd d MMM")+" ("+Math.Max(1,(int)Math.Ceiling(left/86400))+" days)",left<3*86400));
         }
         if(!String.IsNullOrEmpty(p.signinEvent) && p.signinEventAt>0) {
@@ -976,9 +980,9 @@ class Widget : Form {
         if(p==null) return "Agent unavailable";
         if(p.id=="claude") {
             string retained=p.observed>0 ? " · saved "+Math.Max(0,(int)((Art.Now-p.observed)/60))+"m ago" : "";
+            if(Detail.NeedsClaudeLogin(p,Art.Now)) return "Sign-in required · Reconnect on this PC"+retained;
             if(!String.IsNullOrEmpty(p.note)) return p.note+retained;
-            if(p.state=="expired") return "Session expired · Reconnect in Claude Code"+retained;
-            if(p.state=="no-credentials" || p.state=="auth-rejected") return "Sign-in required · Reconnect Claude"+retained;
+            if(p.state=="expired") return "Access token expired · click Reconnect"+retained;
             if(p.state=="forbidden") return "Usage access denied · check Claude account"+retained;
             if(p.state=="offline") return "Claude offline · retrying"+retained;
             if(p.state=="rate-limited") return "Claude rate-limited · retrying later"+retained;
@@ -1234,6 +1238,12 @@ static class Program {
                 var legacy=WidgetSettings.Load(settingsPath);
                 if(!legacy.ShowClaude || !legacy.ShowCodex || !legacy.Enabled || legacy.SizePercent!=85 || !legacy.ShowClaudeIcon || !legacy.ShowCodexIcon || !legacy.ShowClaudeLabel || !legacy.ShowCodexLabel) throw new Exception("Older settings file did not load");
             } finally {if(File.Exists(settingsPath)) File.Delete(settingsPath);}
+            var session=new Provider {id="claude",state="expired",loginExpires=100};
+            if(Detail.NeedsClaudeLogin(session,99) || !Detail.NeedsClaudeLogin(session,100)) throw new Exception("Claude login expiry boundary failed");
+            session.loginExpires=0;
+            if(Detail.NeedsClaudeLogin(session,101)) throw new Exception("Unknown expiry should allow session renewal");
+            session.state="auth-rejected";
+            if(!Detail.NeedsClaudeLogin(session,101)) throw new Exception("Rejected Claude login should prompt for sign-in");
             var fitBoxes=new List<Rectangle>{new Rectangle(700,0,300,48)};
             var fitted=Layout.FitGap(0,1000,0,48,808,565,fitBoxes,"Left",0);
             if(fitted.Width!=676 || fitted.Left!=12 || fitBoxes.Any(r=>r.IntersectsWith(fitted))) throw new Exception("Auto fit failed");

@@ -1,5 +1,9 @@
 # TokenTaskbar preview
 
+## v0.2.2
+
+Claude Reconnect opens browser sign-in on this PC when the saved login has expired. If only the access token has expired, Claude Code can still renew the saved session. This build also includes the standalone collector fix described below.
+
 ## v0.2.1
 
 Fixes v0.2.0 on PCs without the Microsoft Visual C++ Redistributable: the collector needed its `VCRUNTIME140.dll` and could not start there, leaving the widget without readings. The collector now carries everything it needs.
