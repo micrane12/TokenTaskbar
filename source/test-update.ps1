@@ -32,12 +32,20 @@ function Get-Item {
 function Get-Process {param($Name,$ErrorAction) return @()}
 function Start-Process {param($FilePath,$WorkingDirectory,$WindowStyle) $global:testUpdaterStarted=$true}
 function Read-Host {param($Prompt) return ''}
-& (Join-Path $installed 'Update-TokenTaskbar.ps1')
+& (Join-Path $installed 'Update-TokenTaskbar.ps1') -Quiet
+$statusFile=Join-Path $installed 'data/update-status.json'
+$status=Get-Content -Raw $statusFile | ConvertFrom-Json
+if($status.state -ne 'updated' -or $status.version -ne ('v'+$version)) {throw ('Quiet install did not report success: '+(Get-Content -Raw $statusFile))}
 if(-not $global:testUpdaterStarted) {throw 'Updated application was not restarted'}
 if((Get-Content (Join-Path $installed 'widget-settings.json')) -ne 'preserve settings') {throw 'Settings changed'}
 $before=(Get-FileHash (Join-Path $installed 'TokenTaskbar.exe')).Hash
 $global:testUpdaterStarted=$false;$global:testUpdaterBadHash=$true
 & (Join-Path $installed 'Update-TokenTaskbar.ps1') -CheckOnly
 if($global:testUpdaterStarted -or (Get-FileHash (Join-Path $installed 'TokenTaskbar.exe')).Hash -ne $before) {throw 'Bad checksum modified the app'}
-Write-Host 'PASS: updater installs verified package, preserves settings, restarts, and rejects bad checksums without changing app files.'
+$global:testUpdaterStarted=$false
+& (Join-Path $installed 'Update-TokenTaskbar.ps1') -Quiet
+$status=Get-Content -Raw $statusFile | ConvertFrom-Json
+if($status.state -ne 'failed' -or $status.message -notmatch 'Checksum') {throw ('Quiet failure was not reported: '+(Get-Content -Raw $statusFile))}
+if($global:testUpdaterStarted -or (Get-FileHash (Join-Path $installed 'TokenTaskbar.exe')).Hash -ne $before) {throw 'Quiet bad checksum modified the app'}
+Write-Host 'PASS: updater installs verified package, preserves settings, restarts, and rejects bad checksums without changing app files; quiet mode reports both outcomes.'
 exit 0
