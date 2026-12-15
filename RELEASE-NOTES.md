@@ -1,5 +1,16 @@
 # TokenTaskbar preview
 
+## v0.2.3
+
+Updates happen inside Token Taskbar. No terminal window opens.
+
+- The bottom of Settings shows your version and whether a newer one exists. **Check now** asks GitHub; **Update now** downloads, verifies and installs it, then the widget reopens and says "Updated to …".
+- Token Taskbar checks quietly a minute after it starts and once a day. When an update exists, a dot appears on the Settings tab and the panel header says so. Nothing installs until you click.
+- **What's new** shows the release notes before you update.
+- If an update fails, your version is unchanged and the reason is shown in Settings.
+
+Updating from v0.2.2 or earlier to this version still uses the old terminal window, one last time.
+
 ## v0.2.2
 
 Claude Reconnect opens browser sign-in on this PC when the saved login has expired. If only the access token has expired, Claude Code can still renew the saved session. This build also includes the standalone collector fix described below.
