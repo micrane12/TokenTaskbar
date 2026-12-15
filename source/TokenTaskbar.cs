@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
@@ -19,6 +20,61 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyFileVersion("0.2.2.0")]
 static class AppVersion {
     public static string Display {get {return "v"+typeof(AppVersion).Assembly.GetName().Version.ToString(3);}}
+    public static Version Current {get {var v=typeof(AppVersion).Assembly.GetName().Version;return new Version(v.Major,v.Minor,v.Build);}}
+}
+
+// The latest GitHub release, as far as the app knows. Error is set when the check failed.
+class Release {public string Tag="",Notes="",Error;public Version Version;}
+// What Update-TokenTaskbar.ps1 -Quiet last reported in data/update-status.json.
+public class UpdateStatus {public string state,version,message,time;}
+static class Updates {
+    const string LatestUrl="https://api.github.com/repos/micrane12/TokenTaskbar/releases/latest";
+    public static string StatusPath {get {return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"data","update-status.json");}}
+    public static Release Parse(string json) {
+        try {
+            var data=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(json);
+            string tag=data!=null && data.ContainsKey("tag_name") ? data["tag_name"] as string : null;
+            Version parsed;
+            if(tag==null || !Version.TryParse(tag.TrimStart('v'),out parsed)) return new Release {Error="GitHub sent an unexpected answer."};
+            return new Release {Tag=tag,Version=new Version(parsed.Major,parsed.Minor,Math.Max(0,parsed.Build)),
+                Notes=data.ContainsKey("body") && data["body"] is string ? ((string)data["body"]).Trim() : ""};
+        } catch {return new Release {Error="GitHub sent an unexpected answer."};}
+    }
+    // Blocking; call from a background task.
+    public static Release Fetch() {
+        try {
+            ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
+            var request=(HttpWebRequest)WebRequest.Create(LatestUrl);
+            request.UserAgent="TokenTaskbar-Updater";request.Accept="application/vnd.github+json";request.Timeout=15000;request.ReadWriteTimeout=15000;
+            using(var response=request.GetResponse()) using(var reader=new StreamReader(response.GetResponseStream(),Encoding.UTF8)) return Parse(reader.ReadToEnd());
+        } catch(WebException ex) {
+            var http=ex.Response as HttpWebResponse;
+            return new Release {Error=http!=null && (int)http.StatusCode==403 ? "GitHub is limiting checks. Try again later." : "Couldn't reach GitHub. Check your internet connection."};
+        } catch {return new Release {Error="Couldn't check for updates."};}
+    }
+    public static bool IsNewer(Version latest) {return latest!=null && latest>AppVersion.Current;}
+    public static UpdateStatus ReadStatus(string path) {
+        try {
+            if(!File.Exists(path)) return null;
+            var status=new JavaScriptSerializer().Deserialize<UpdateStatus>(File.ReadAllText(path));
+            if(status==null || String.IsNullOrEmpty(status.state)) return null;
+            DateTime time;
+            bool busy=status.state=="checking" || status.state=="downloading" || status.state=="verifying" || status.state=="installing";
+            if(busy && (!DateTime.TryParse(status.time,null,System.Globalization.DateTimeStyles.RoundtripKind,out time) || DateTime.UtcNow-time.ToUniversalTime()>TimeSpan.FromMinutes(5))) {
+                status.state="failed";status.message="The update stopped before it finished. Your current version was not changed.";
+            }
+            return status;
+        } catch {return null;}
+    }
+    // Runs the updater with no window. It reports to StatusPath, closes this app and starts the new one.
+    public static void StartInstall() {
+        var script=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Update-TokenTaskbar.ps1");
+        if(!File.Exists(script)) throw new FileNotFoundException("Update-TokenTaskbar.ps1 is missing",script);
+        try {File.Delete(StatusPath);} catch { }
+        Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"WindowsPowerShell\\v1.0\\powershell.exe"),
+            "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \""+script+"\" -Quiet") {
+            UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=AppDomain.CurrentDomain.BaseDirectory});
+    }
 }
 
 public class Quota { public string label; public double used, reset; public bool valid; public bool active=true; }
@@ -1325,7 +1381,21 @@ static class Program {
                     preview.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"build","agent-appearance.png"),ImageFormat.Png);
                 } finally {if(File.Exists(appearancePath)) File.Delete(appearancePath);}
             }
-            File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"layout-test.txt"),"PASS: settings persistence, provider visibility, single-provider rendering, positions, offsets, overlap protection, transparency and scale rendering"); return;
+            var release=Updates.Parse("{\"tag_name\":\"v0.2.3\",\"body\":\"Fixes\"}");
+            if(release.Error!=null || release.Version!=new Version(0,2,3) || release.Tag!="v0.2.3" || release.Notes!="Fixes") throw new Exception("Release parse failed");
+            if(Updates.Parse("junk").Error==null || Updates.Parse("{\"tag_name\":\"nightly\"}").Error==null) throw new Exception("Bad release accepted");
+            if(Updates.IsNewer(AppVersion.Current) || !Updates.IsNewer(new Version(AppVersion.Current.Major,AppVersion.Current.Minor,AppVersion.Current.Build+1))) throw new Exception("Version comparison failed");
+            var statusPath=Path.Combine(Path.GetTempPath(),"TokenTaskbar-update-status-"+Guid.NewGuid()+".json");
+            try {
+                if(Updates.ReadStatus(statusPath)!=null) throw new Exception("Missing status was read");
+                File.WriteAllText(statusPath,"{oops");
+                if(Updates.ReadStatus(statusPath)!=null) throw new Exception("Corrupt status was read");
+                File.WriteAllText(statusPath,"{\"state\":\"installing\",\"version\":\"v0.2.3\",\"message\":\"\",\"time\":\""+DateTime.UtcNow.AddMinutes(-6).ToString("o")+"\"}");
+                if(Updates.ReadStatus(statusPath).state!="failed") throw new Exception("Stale install not treated as failed");
+                File.WriteAllText(statusPath,"{\"state\":\"installing\",\"version\":\"v0.2.3\",\"message\":\"\",\"time\":\""+DateTime.UtcNow.ToString("o")+"\"}");
+                if(Updates.ReadStatus(statusPath).state!="installing") throw new Exception("Fresh install status lost");
+            } finally {if(File.Exists(statusPath)) File.Delete(statusPath);}
+            File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"layout-test.txt"),"PASS: update checks, settings persistence, provider visibility, single-provider rendering, positions, offsets, overlap protection, transparency and scale rendering"); return;
         }
         if(args.Contains("--diagnose")) {
             var bar=Native.FindWindow("Shell_TrayWnd",null);var lines=new List<string>();
