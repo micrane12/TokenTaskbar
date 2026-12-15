@@ -37,8 +37,16 @@ static class Updates {
             Version parsed;
             if(tag==null || !Version.TryParse(tag.TrimStart('v'),out parsed)) return new Release {Error="GitHub sent an unexpected answer."};
             return new Release {Tag=tag,Version=new Version(parsed.Major,parsed.Minor,Math.Max(0,parsed.Build)),
-                Notes=data.ContainsKey("body") && data["body"] is string ? ((string)data["body"]).Trim() : ""};
+                Notes=data.ContainsKey("body") && data["body"] is string ? NewestSection((string)data["body"]) : ""};
         } catch {return new Release {Error="GitHub sent an unexpected answer."};}
+    }
+    // Releases carry the whole RELEASE-NOTES.md; keep only the newest "## " section.
+    public static string NewestSection(string notes) {
+        var lines=notes.Replace("\r\n","\n").Split('\n');
+        int first=Array.FindIndex(lines,l=>l.StartsWith("## "));
+        if(first<0) return notes.Trim();
+        int next=Array.FindIndex(lines,first+1,l=>l.StartsWith("## "));
+        return String.Join("\n",lines,first,(next<0 ? lines.Length : next)-first).Trim();
     }
     // Blocking; call from a background task.
     public static Release Fetch() {
@@ -1493,6 +1501,7 @@ static class Program {
             }
             var release=Updates.Parse("{\"tag_name\":\"v0.2.3\",\"body\":\"Fixes\"}");
             if(release.Error!=null || release.Version!=new Version(0,2,3) || release.Tag!="v0.2.3" || release.Notes!="Fixes") throw new Exception("Release parse failed");
+            if(Updates.NewestSection("# Notes\r\n\r\n## v0.2.3\r\n\r\nNew\r\n\r\n## v0.2.2\r\n\r\nOld")!="## v0.2.3\n\nNew" || Updates.NewestSection("Plain")!="Plain") throw new Exception("Release notes trim failed");
             if(Updates.Parse("junk").Error==null || Updates.Parse("{\"tag_name\":\"nightly\"}").Error==null) throw new Exception("Bad release accepted");
             if(Updates.IsNewer(AppVersion.Current) || !Updates.IsNewer(new Version(AppVersion.Current.Major,AppVersion.Current.Minor,AppVersion.Current.Build+1))) throw new Exception("Version comparison failed");
             var statusPath=Path.Combine(Path.GetTempPath(),"TokenTaskbar-update-status-"+Guid.NewGuid()+".json");
