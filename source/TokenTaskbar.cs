@@ -53,6 +53,32 @@ static class Updates {
         } catch {return new Release {Error="Couldn't check for updates."};}
     }
     public static bool IsNewer(Version latest) {return latest!=null && latest>AppVersion.Current;}
+    // In-memory check state for this process. Revision changes whenever any of it does.
+    public static Release Latest;
+    public static string CheckError;
+    public static DateTime LastCheck=DateTime.MinValue;
+    public static bool Checking;
+    public static int Revision;
+    static readonly DateTime started=DateTime.UtcNow;
+    public static bool UpdateAvailable {get {return Latest!=null && IsNewer(Latest.Version);}}
+    // Called every second: first check a minute after start, then once a day. Never installs.
+    public static void Tick() {
+        if(Checking) return;
+        if(LastCheck==DateTime.MinValue ? DateTime.UtcNow-started>TimeSpan.FromMinutes(1) : DateTime.UtcNow-LastCheck>TimeSpan.FromHours(24)) Check();
+    }
+    public static void Check() {
+        if(Checking) return;
+        Checking=true;Revision++;
+        var ui=SynchronizationContext.Current;
+        Task.Factory.StartNew(()=>Fetch()).ContinueWith(t=> {
+            Action done=()=> {
+                var result=t.Result;
+                if(result.Error==null) {Latest=result;CheckError=null;} else CheckError=result.Error;
+                LastCheck=DateTime.UtcNow;Checking=false;Revision++;
+            };
+            if(ui!=null) ui.Post(_=>done(),null); else done();
+        });
+    }
     public static UpdateStatus ReadStatus(string path) {
         try {
             if(!File.Exists(path)) return null;
@@ -61,7 +87,7 @@ static class Updates {
             DateTime time;
             bool busy=status.state=="checking" || status.state=="downloading" || status.state=="verifying" || status.state=="installing";
             if(busy && (!DateTime.TryParse(status.time,null,System.Globalization.DateTimeStyles.RoundtripKind,out time) || DateTime.UtcNow-time.ToUniversalTime()>TimeSpan.FromMinutes(5))) {
-                status.state="failed";status.message="The update stopped before it finished. Your current version was not changed.";
+                status.state="failed";status.message="The update stopped before it finished.";
             }
             return status;
         } catch {return null;}
@@ -273,6 +299,7 @@ class ToggleSwitch : Control {
 }
 class Segmented : Control {
     readonly string[] options; int selected; public event EventHandler SelectedChanged; public bool ShowGlyphs=true;
+    int badge=-1; public int Badge {get {return badge;} set {if(value!=badge) {badge=value;Invalidate();}}}
     protected override void OnEnabledChanged(EventArgs e) {base.OnEnabledChanged(e);Invalidate();}
     public Segmented(string[] values) {
         options=values;
@@ -311,6 +338,7 @@ class Segmented : Control {
             var text=TextRenderer.MeasureText(g,options[i],Font);
             float gh=Height*0.3f,gw=ShowGlyphs ? gh*2.2f : 0,gap=ShowGlyphs ? Height*0.22f : 0;
             float start=r.Left+(r.Width-(gw+gap+text.Width))/2f,gy=r.Top+(r.Height-gh)/2f;
+            if(i==badge) {float d=Height*0.2f;using(var dot=new SolidBrush(Art.Accent("codex"))) g.FillEllipse(dot,start+gw+gap+text.Width+d*0.5f,r.Top+(r.Height-d)/2f-Height*0.12f,d,d);}
             if(ShowGlyphs) {
                 // Small picture of where the widget sits on the taskbar.
                 Art.Outline(g,Color.FromArgb(130,ink),new RectangleF(start,gy,gw,gh),gh/4,1);
@@ -334,9 +362,13 @@ class SettingsPage : UserControl {
         claudeIcon=new ToggleSwitch {AccessibleName="Show Claude icon"},codexIcon=new ToggleSwitch {AccessibleName="Show Codex icon"},
         claudeLabel=new ToggleSwitch {AccessibleName="Show Claude name"},codexLabel=new ToggleSwitch {AccessibleName="Show Codex name"};
     readonly Button nudgeLeft=new Button {Text="◀",AccessibleName="Nudge left 10 pixels"},nudgeRight=new Button {Text="▶",AccessibleName="Nudge right 10 pixels"},
-        undo=new Button {Text="Undo changes"},updateApp=new Button {Text="Check for updates"};
+        undo=new Button {Text="Undo changes"},updateApp=new Button {Text="Check now",AccessibleName="Check for updates"};
     public readonly Button SaveButton=new Button {Text="Save"};
-    readonly LinkLabel nudgeReset=new LinkLabel {Text="Reset",AutoSize=true},reset=new LinkLabel {Text="Reset to defaults",AutoSize=true};
+    readonly LinkLabel nudgeReset=new LinkLabel {Text="Reset",AutoSize=true},reset=new LinkLabel {Text="Reset to defaults",AutoSize=true},
+        whatsNew=new LinkLabel {Text="What's new",AutoSize=true,Visible=false};
+    // Update row: polls the updater's status file while this page is open.
+    readonly System.Windows.Forms.Timer updatePoll=new System.Windows.Forms.Timer {Interval=1000};
+    UpdateStatus installStatus; DateTime installRequested=DateTime.MinValue; string updateKey="",launchError;
     readonly System.Windows.Forms.Timer preview=new System.Windows.Forms.Timer {Interval=300};
     bool loading,startupSaved; string errorTitle="",errorText="";
     static readonly Color Ok=Color.FromArgb(111,207,151),Warn=Color.FromArgb(240,201,75),Bad=Color.FromArgb(237,111,106);
@@ -355,9 +387,9 @@ class SettingsPage : UserControl {
             b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderColor=Art.Line;b.BackColor=Art.Bg;b.ForeColor=Art.Ink;b.Cursor=Cursors.Hand;b.UseVisualStyleBackColor=false;
         }
         nudgeLeft.Font=nudgeRight.Font=new Font("Segoe UI Symbol",8);
-        foreach(var link in new[]{nudgeReset,reset}) {link.LinkColor=Art.Muted;link.ActiveLinkColor=Art.Ink;link.VisitedLinkColor=Art.Muted;link.Font=Art.UiFont((float)Math.Round(12*k),false);}
+        foreach(var link in new[]{nudgeReset,reset,whatsNew}) {link.LinkColor=Art.Muted;link.ActiveLinkColor=Art.Ink;link.VisitedLinkColor=Art.Muted;link.Font=Art.UiFont((float)Math.Round(12*k),false);}
         reset.BackColor=Art.Bg;
-        Controls.AddRange(new Control[]{size,position,nudgeLeft,nudge,nudgeRight,nudgeReset,claudeIcon,codexIcon,claudeLabel,codexLabel,enabled,showClaude,showCodex,startup,renew,reset,undo,SaveButton,updateApp});
+        Controls.AddRange(new Control[]{size,position,nudgeLeft,nudge,nudgeRight,nudgeReset,claudeIcon,codexIcon,claudeLabel,codexLabel,enabled,showClaude,showCodex,startup,renew,reset,undo,SaveButton,updateApp,whatsNew});
         size.ValueChanged+=(s,e)=>Changed();nudge.ValueChanged+=(s,e)=>Changed();position.SelectedChanged+=(s,e)=>Changed();
         foreach(var t in new[]{enabled,showClaude,showCodex,startup,renew,claudeIcon,codexIcon,claudeLabel,codexLabel}) t.CheckedChanged+=(s,e)=>Changed();
         nudgeLeft.Click+=(s,e)=>Nudge(-1);nudgeRight.Click+=(s,e)=>Nudge(1);
@@ -370,15 +402,12 @@ class SettingsPage : UserControl {
             loading=false;Changed();
         };
         preview.Tick+=(s,e)=> {preview.Stop();widget.PreviewSettings(Read());};
-        updateApp.Bounds=R(20,440,160,32);
-        updateApp.Click+=(s,e)=> {
-            if(Dirty) {ShowError("Save or undo your changes first","Updates restart the widget; your saved settings are preserved.");return;}
-            try {
-                var script=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Update-TokenTaskbar.ps1");
-                if(!File.Exists(script)) throw new FileNotFoundException();
-                Process.Start(new ProcessStartInfo("powershell.exe","-NoProfile -ExecutionPolicy Bypass -File \""+script+"\""){UseShellExecute=true});
-            } catch {ShowError("Couldn't start the updater","Extract the complete release ZIP including Update-TokenTaskbar.ps1.");}
-        };
+        updateApp.Bounds=R(590,444,120,32);whatsNew.BackColor=Art.Bg;
+        updateApp.Click+=(s,e)=>UpdateClicked();
+        whatsNew.LinkClicked+=(s,e)=>ShowNotes();
+        installStatus=Updates.ReadStatus(Updates.StatusPath);
+        updatePoll.Tick+=(s,e)=> {installStatus=Updates.ReadStatus(Updates.StatusPath);RefreshUpdateRow();};
+        VisibleChanged+=(s,e)=> {if(Visible) updatePoll.Start(); else updatePoll.Stop();};
         SaveButton.Click+=(s,e)=>Save();
         undo.Click+=(s,e)=> {Revert();Reload();};
         widget.PlacementChanged+=(s,e)=>Invalidate();
@@ -408,6 +437,77 @@ class SettingsPage : UserControl {
         Invalidate();
     }
     void ShowError(string title,string text) {errorTitle=title;errorText=text;UpdateChrome();}
+    bool Installing {get {
+        if(installStatus!=null && (installStatus.state=="checking" || installStatus.state=="downloading" || installStatus.state=="verifying" || installStatus.state=="installing")) return true;
+        // Started, but the updater has not written anything yet.
+        return installStatus==null && DateTime.UtcNow-installRequested<TimeSpan.FromSeconds(30);
+    }}
+    void UpdateClicked() {
+        launchError=null;
+        if(Updates.UpdateAvailable) {
+            if(Dirty) {ShowError("Save or undo your changes first","Updating restarts the widget. Saved settings are kept.");return;}
+            try {Updates.StartInstall();installRequested=DateTime.UtcNow;installStatus=null;}
+            catch {launchError="Couldn't start the updater. Download the latest ZIP from GitHub and extract it over this folder.";}
+        } else {
+            // A new check replaces any old result shown from the last update.
+            try {File.Delete(Updates.StatusPath);} catch { }
+            installStatus=null;Updates.Check();
+        }
+        RefreshUpdateRow();
+    }
+    // Title, detail, color and button text for the update row.
+    void UpdateRow(out string title,out string detail,out Color color,out string button) {
+        string have="You have "+AppVersion.Display;
+        string checkedAt=Updates.LastCheck==DateTime.MinValue ? "Not checked yet" : "Checked "+Updates.LastCheck.ToLocalTime().ToString("t");
+        var st=installStatus;DateTime when=DateTime.MinValue;
+        if(st!=null) DateTime.TryParse(st.time,null,System.Globalization.DateTimeStyles.RoundtripKind,out when);
+        bool recent=st!=null && DateTime.UtcNow-when.ToUniversalTime()<TimeSpan.FromHours(24);
+        string tag=Updates.Latest!=null ? Updates.Latest.Tag : st!=null && !String.IsNullOrEmpty(st.version) ? st.version : "the update";
+        button=Updates.UpdateAvailable ? "Update now" : "Check now";
+        if(Installing) {
+            button="Updating…";color=Art.Accent("codex");
+            string state=st==null ? "starting" : st.state;
+            title=state=="downloading" ? "Downloading "+tag+"…" : state=="verifying" ? "Checking the download…" : state=="installing" ? "Installing "+tag+"…" : "Starting the update…";
+            detail="The widget closes for a moment and reopens.";
+        } else if(launchError!=null) {color=Bad;title="Update didn't start";detail=launchError;}
+        else if(installRequested!=DateTime.MinValue && st==null) {color=Bad;title="Update didn't start";detail="The updater didn't respond. Try again.";}
+        else if(recent && st.state=="failed") {color=Bad;title="Update failed · your version is unchanged";detail=st.message;if(Updates.UpdateAvailable) button="Try again";}
+        else if(recent && st.state=="updated" && st.version==AppVersion.Display) {color=Ok;title="Updated to "+AppVersion.Display;detail="Your settings were kept.";}
+        else if(Updates.Checking) {color=Art.Muted;title="Checking for updates…";detail=have;button="Checking…";}
+        else if(Updates.UpdateAvailable) {color=Art.Accent("codex");title=Updates.Latest.Tag+" is available";detail=have+" ·";}
+        else if(Updates.CheckError!=null) {color=Warn;title="Couldn't check for updates";detail=Updates.CheckError;}
+        else if(Updates.Latest!=null) {color=Ok;title="Up to date · "+AppVersion.Display;detail=checkedAt;}
+        else {color=Art.Muted;title="Version "+AppVersion.Display;detail=checkedAt;}
+    }
+    void RefreshUpdateRow() {
+        string title,detail,button;Color color;UpdateRow(out title,out detail,out color,out button);
+        string key=title+detail+button;
+        updateApp.Text=button;
+        updateApp.Enabled=!Installing && !Updates.Checking;
+        bool primary=button=="Update now" || button=="Try again";
+        updateApp.BackColor=primary && updateApp.Enabled ? Art.Accent("codex") : Art.Bg;updateApp.ForeColor=primary && updateApp.Enabled ? Art.Bg : Art.Ink;
+        updateApp.FlatAppearance.BorderSize=primary ? 0 : 1;
+        whatsNew.Visible=Updates.UpdateAvailable && !Installing && detail.EndsWith("·");
+        if(whatsNew.Visible) using(var g=CreateGraphics()) {
+            var size=TextRenderer.MeasureText(g,detail,Art.UiFont((float)Math.Round(11*k),false));
+            whatsNew.Location=new Point(S(36)+size.Width,S(461));
+        }
+        if(key!=updateKey) {updateKey=key;Invalidate(new Rectangle(0,S(432),Width,Height-S(432)));}
+    }
+    public void UpdateInfoChanged() {RefreshUpdateRow();Invalidate();}
+    void ShowNotes() {
+        var release=Updates.Latest;if(release==null) return;
+        using(var dialog=new Form {Text="What's new in "+release.Tag,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,ShowInTaskbar=false,
+            StartPosition=FormStartPosition.CenterParent,BackColor=Art.Bg,ForeColor=Art.Ink,ClientSize=new Size(S(520),S(380)),Font=Font}) {
+            var text=new TextBox {Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,BorderStyle=BorderStyle.None,BackColor=Art.Card,ForeColor=Art.Ink,
+                Text=String.IsNullOrEmpty(release.Notes) ? "No notes for this release." : release.Notes.Replace("\r\n","\n").Replace("\n","\r\n"),Bounds=new Rectangle(S(16),S(16),S(488),S(300))};
+            var close=new Button {Text="Close",DialogResult=DialogResult.OK,Bounds=new Rectangle(S(404),S(330),S(100),S(34)),FlatStyle=FlatStyle.Flat,BackColor=Art.Card,ForeColor=Art.Ink};
+            close.FlatAppearance.BorderColor=Art.Line;
+            dialog.Controls.AddRange(new Control[]{text,close});dialog.AcceptButton=close;dialog.CancelButton=close;
+            dialog.Shown+=(s,e)=>close.Focus();
+            dialog.ShowDialog(FindForm());
+        }
+    }
     void Save() {
         preview.Stop();
         if(!widget.SaveSettings(Read())) {ShowError("Couldn't save your changes","Move the folder somewhere you own, like Documents.");return;}
@@ -426,6 +526,7 @@ class SettingsPage : UserControl {
         claudeIcon.Checked=saved.IconVisible("claude");codexIcon.Checked=saved.IconVisible("codex");
         claudeLabel.Checked=saved.ShowClaudeLabel;codexLabel.Checked=saved.ShowCodexLabel;renew.Checked=saved.RenewClaude;
         startupSaved=Startup.Enabled;startup.Checked=startupSaved;loading=false;errorTitle="";UpdateChrome();
+        installStatus=Updates.ReadStatus(Updates.StatusPath);RefreshUpdateRow();
     }
     static void Divider(Graphics g,int left,int right,int y) {using(var pen=new Pen(Color.FromArgb(38,38,44))) g.DrawLine(pen,left,y,right,y);}
     static void Group(Graphics g,string text,int x,int y) {Art.Text(g,text,11,Art.Muted,new Rectangle(x+2,y,300,16),true);}
@@ -495,6 +596,12 @@ class SettingsPage : UserControl {
             using(var dot=new SolidBrush(dirty ? Warn : Ok)) g.FillEllipse(dot,262,408,6,6);
             Art.Text(g,dirty ? "Not saved yet · previewing" : "Saved",12,dirty ? Warn : Art.Muted,new Rectangle(274,401,190,20));
         }
+        // Update row.
+        using(var pen=new Pen(Color.FromArgb(45,45,53))) g.DrawLine(pen,20,436,710,436);
+        string utitle,udetail,ubutton;Color ucolor;UpdateRow(out utitle,out udetail,out ucolor,out ubutton);
+        using(var dot=new SolidBrush(ucolor)) g.FillEllipse(dot,22,451,8,8);
+        Art.Text(g,utitle,13,Art.Ink,new Rectangle(36,442,540,20),true);
+        Art.Text(g,udetail,11,Art.Muted,new Rectangle(36,462,540,18));
     }
 }
 static class Native {
@@ -904,6 +1011,7 @@ class Detail : Form {
         // Dark title bar to match the panel (Windows 10 20H1+ / 11; ignored elsewhere).
         int dark=1; try {Native.DwmSetWindowAttribute(Handle,20,ref dark,4);} catch { }
     }
+    public void UpdateInfoChanged() {tabs.Badge=Updates.UpdateAvailable ? 1 : -1;settings.UpdateInfoChanged();Invalidate();}
     void ShowTab(string name) {
         bool showSettings=name=="Settings";
         tabs.Selected=name;settings.Visible=showSettings;
@@ -941,7 +1049,7 @@ class Detail : Form {
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e); var g=e.Graphics; g.SmoothingMode=SmoothingMode.AntiAlias; g.TextRenderingHint=TextRenderingHint.ClearTypeGridFit;
         g.PixelOffsetMode=PixelOffsetMode.HighQuality; g.ScaleTransform(k,k);
-        Art.Text(g,AppVersion.Display,12,Art.Muted,new Rectangle(310,18,140,24),false,true);
+        Art.Text(g,Updates.UpdateAvailable ? Updates.Latest.Tag+" available" : AppVersion.Display,12,Updates.UpdateAvailable ? Art.Accent("codex") : Art.Muted,new Rectangle(270,18,180,24),false,true);
         if(settings.Visible) {
             Art.Text(g,"Settings",18,Art.Ink,new Rectangle(20,14,240,25),true);
             Art.Text(g,"Changes show on the taskbar right away. Save to keep them.",11,Art.Muted,new Rectangle(20,38,440,18));
@@ -1025,7 +1133,7 @@ class Widget : Form {
     readonly EventWaitHandle openRequest;
     readonly SynchronizationContext ui=new WindowsFormsSynchronizationContext();
     string renderedKey="",diagnosticMessage="",tooltipText="",panelKey="";
-    bool scanning,closing,started; int ticks,scanGeneration; string workerError=""; double lastRestart,missingSince;
+    bool scanning,closing,started; int ticks,scanGeneration,updateRevision=-1; string workerError=""; double lastRestart,missingSince;
     public void Quit() {QuitRequested=true;Close();}
     public Provider FindProvider(string id) { return Data==null || Data.providers==null ? null : Data.providers.FirstOrDefault(p=>p.id==id); }
     public string Machine { get { return Data==null ? Environment.MachineName : Data.machine; } }
@@ -1076,9 +1184,11 @@ class Widget : Form {
                 if(next!=panelKey) {panelKey=next;detail.Invalidate();}
             }
             if(openRequest.WaitOne(0)) OpenDetails();
+            if(!silent) Updates.Tick();
+            if(Updates.Revision!=updateRevision) {updateRevision=Updates.Revision;detail.UpdateInfoChanged();}
             if(!preview && (!IsHandleCreated || ticks%6==0)) DockToTaskbar();
             if((worker==null || worker.HasExited) && Art.Now-lastRestart>30) StartWorker();
-            tray.Text=Settings.Enabled ? "Token Taskbar - click for panel / Settings" : "Token Taskbar (widget off) - click for panel";
+            tray.Text=Updates.UpdateAvailable ? "Token Taskbar - "+Updates.Latest.Tag+" available in Settings" : Settings.Enabled ? "Token Taskbar - click for panel / Settings" : "Token Taskbar (widget off) - click for panel";
         }; timer.Start();
     }
     double lastManualRefresh;

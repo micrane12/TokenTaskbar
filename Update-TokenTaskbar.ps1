@@ -107,7 +107,7 @@ try {
     }
     $reason = $_.Exception.Message
     if ($_.Exception -is [Net.WebException]) { $reason = 'Could not reach GitHub. Check your internet connection and try again.' }
-    Write-Status 'failed' ($reason+' Your current version was not changed.')
+    Write-Status 'failed' $reason
     if ($stopped) { try { Start-Process -FilePath $app -WorkingDirectory $root -WindowStyle Hidden } catch { } }
     Write-Host ('Update failed: '+$_.Exception.Message)
     Wait-Close
