@@ -1,6 +1,6 @@
 # TokenTaskbar preview
 
-## v0.2.4
+## v0.2.5
 
 - Usage and settings now open side by side. Adjust the widget while keeping Claude and Codex usage in view. Save keeps your changes and Undo restores your previous settings.
 - The popup header shows when an update is available. If you are upgrading from v0.2.2, you can install future releases directly from Settings.

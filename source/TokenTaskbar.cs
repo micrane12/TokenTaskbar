@@ -16,8 +16,8 @@ using System.Web.Script.Serialization;
 using System.Windows.Automation;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("0.2.4.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.2.4.0")]
+[assembly: System.Reflection.AssemblyVersion("0.2.5.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.5.0")]
 static class AppVersion {
     public static string Display {get {return "v"+typeof(AppVersion).Assembly.GetName().Version.ToString(3);}}
     public static Version Current {get {var v=typeof(AppVersion).Assembly.GetName().Version;return new Version(v.Major,v.Minor,v.Build);}}
@@ -1488,12 +1488,7 @@ static class Program {
             }
             var release=Updates.Parse("{\"tag_name\":\"v0.2.3\",\"body\":\"Fixes\"}");
             if(release.Error!=null || release.Version!=new Version(0,2,3) || release.Tag!="v0.2.3" || release.Notes!="Fixes") throw new Exception("Release parse failed");
-            if(Updates.NewestSection("# Notes\r\n\r\n## v0.2.4
-
-- Usage and settings now open side by side. Adjust the widget while keeping Claude and Codex usage in view. Save keeps your changes and Undo restores your previous settings.
-- The popup header shows when an update is available. If you are upgrading from v0.2.2, you can install future releases directly from Settings.
-
-## v0.2.3\r\n\r\nNew\r\n\r\n## v0.2.2\r\n\r\nOld")!="## v0.2.3\n\nNew" || Updates.NewestSection("Plain")!="Plain") throw new Exception("Release notes trim failed");
+            if(Updates.NewestSection("# Notes\r\n\r\n## v0.2.3\r\n\r\nNew\r\n\r\n## v0.2.2\r\n\r\nOld")!="## v0.2.3\n\nNew" || Updates.NewestSection("Plain")!="Plain") throw new Exception("Release notes trim failed");
             if(Updates.Parse("junk").Error==null || Updates.Parse("{\"tag_name\":\"nightly\"}").Error==null) throw new Exception("Bad release accepted");
             if(Updates.IsNewer(AppVersion.Current) || !Updates.IsNewer(new Version(AppVersion.Current.Major,AppVersion.Current.Minor,AppVersion.Current.Build+1))) throw new Exception("Version comparison failed");
             var statusPath=Path.Combine(Path.GetTempPath(),"TokenTaskbar-update-status-"+Guid.NewGuid()+".json");
