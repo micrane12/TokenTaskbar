@@ -53,9 +53,9 @@ The reused Bridge account readers use provider usage endpoints that may change. 
 
 ## Widget settings
 
-Usage and settings share one window with **Usage** and **Settings** tabs. Clicking the widget or tray icon opens the Usage tab; right-clicking either and choosing Settings opens the Settings tab. The window opens above the widget.
+Click the widget or tray icon to see **Usage** and **Settings** side by side. You can adjust the widget while keeping both agents’ usage in view.
 
-- **Show on taskbar** turns the taskbar widget off without quitting. Token Taskbar keeps running from its tray icon; turn the switch back on (and Save) to bring the widget back. Quit widget on the Usage tab exits the app.
+- **Show on taskbar** turns the taskbar widget off without quitting. Token Taskbar keeps running from its tray icon; turn the switch back on (and Save) to bring the widget back. **Quit widget** exits the app.
 
 - **Size** (70-125%, 5% steps), **Position** (Left/Center/Right) and **Nudge** (±400 px; arrows move 10 px, Shift+arrows 1 px) change the widget on the taskbar as you adjust them. Size is capped to taskbar height, and position uses the nearest unoccupied gap.
 - A status line reports where the widget landed: placed as asked, moved to the nearest free space, or in the tray because no gap is wide enough.
@@ -64,7 +64,7 @@ Usage and settings share one window with **Usage** and **Settings** tabs. Clicki
 - **Start with Windows** adds or removes a Startup-folder shortcut. If the app is moved or a newer ZIP is extracted to a different folder, the next launch repoints an existing shortcut at the running executable.
 - **Renew Claude sign-in** (off by default) lets the widget renew an expired Claude session on its own. See below.
 
-Changes are previews until you click **Save**; the footer shows "Not saved yet" meanwhile. **Undo changes**, Esc or closing the window returns the taskbar to the saved settings. Switching tabs keeps unsaved changes. **Reset to defaults** previews the defaults (Start with Windows unchanged); Save keeps them. Settings are stored locally in widget-settings.json beside the executable.
+Changes are previews until you click **Save**; the footer shows "Not saved yet" meanwhile. **Undo changes**, Esc or closing the window returns the taskbar to the saved settings. **Reset to defaults** previews the defaults (Start with Windows unchanged); Save keeps them. Settings are stored locally in widget-settings.json beside the executable.
 
 ## Claude session renewal
 
@@ -80,4 +80,4 @@ By default renewal is user-initiated: the CLI has no dedicated silent-renew comm
 
 ## Updating the application
 
-The bottom of the Settings tab shows the installed version and whether a newer release exists. Token Taskbar checks GitHub a minute after it starts and then once a day; a dot on the Settings tab and the panel header announce a new version. Nothing installs until you click **Update now**. It downloads and verifies the release (SHA-256), updates files in place and restarts the widget, without a console window: `Update-TokenTaskbar.ps1 -Quiet` reports each step to `data/update-status.json`, which the Settings row shows. **What's new** shows the release notes. Save or undo pending settings first. Your saved preferences remain. The app folder must be writable. A failed installation restores the previous files, and the reason appears in Settings. Versions before v0.2.3 update through a terminal window; existing versions before v0.1.7 need one manual ZIP update.
+The bottom of Settings shows the installed version and whether a newer release exists. Token Taskbar checks GitHub a minute after it starts and then once a day; the panel header announces a new version. Nothing installs until you click **Update now**. It downloads and verifies the release (SHA-256), updates files in place and restarts the widget, without a console window: `Update-TokenTaskbar.ps1 -Quiet` reports each step to `data/update-status.json`, which the Settings row shows. **What's new** shows the release notes. Save or undo pending settings first. Your saved preferences remain. The app folder must be writable. A failed installation restores the previous files, and the reason appears in Settings. Versions before v0.2.4 update through a terminal window; existing versions before v0.1.7 need one manual ZIP update.

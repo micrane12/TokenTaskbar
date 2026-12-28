@@ -16,8 +16,8 @@ using System.Web.Script.Serialization;
 using System.Windows.Automation;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("0.2.3.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.2.3.0")]
+[assembly: System.Reflection.AssemblyVersion("0.2.4.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.4.0")]
 static class AppVersion {
     public static string Display {get {return "v"+typeof(AppVersion).Assembly.GetName().Version.ToString(3);}}
     public static Version Current {get {var v=typeof(AppVersion).Assembly.GetName().Version;return new Version(v.Major,v.Minor,v.Build);}}
@@ -307,7 +307,6 @@ class ToggleSwitch : Control {
 }
 class Segmented : Control {
     readonly string[] options; int selected; public event EventHandler SelectedChanged; public bool ShowGlyphs=true;
-    int badge=-1; public int Badge {get {return badge;} set {if(value!=badge) {badge=value;Invalidate();}}}
     protected override void OnEnabledChanged(EventArgs e) {base.OnEnabledChanged(e);Invalidate();}
     public Segmented(string[] values) {
         options=values;
@@ -346,7 +345,6 @@ class Segmented : Control {
             var text=TextRenderer.MeasureText(g,options[i],Font);
             float gh=Height*0.3f,gw=ShowGlyphs ? gh*2.2f : 0,gap=ShowGlyphs ? Height*0.22f : 0;
             float start=r.Left+(r.Width-(gw+gap+text.Width))/2f,gy=r.Top+(r.Height-gh)/2f;
-            if(i==badge) {float d=Height*0.2f;using(var dot=new SolidBrush(Art.Accent("codex"))) g.FillEllipse(dot,start+gw+gap+text.Width+d*0.5f,r.Top+(r.Height-d)/2f-Height*0.12f,d,d);}
             if(ShowGlyphs) {
                 // Small picture of where the widget sits on the taskbar.
                 Art.Outline(g,Color.FromArgb(130,ink),new RectangleF(start,gy,gw,gh),gh/4,1);
@@ -357,7 +355,7 @@ class Segmented : Control {
         }
     }
 }
-// Settings tab of the Token Taskbar window. Changes preview on the taskbar; Save writes them.
+// Settings section of the Token Taskbar window. Changes preview on the taskbar; Save writes them.
 class SettingsPage : UserControl {
     readonly Widget widget;
     readonly float k;
@@ -972,14 +970,12 @@ static class Art {
     }
 }
 
-// The Token Taskbar window: a Usage tab and a Settings tab.
+// Usage and settings share one scrollable surface.
 class Detail : Form {
     readonly Widget widget;
     readonly float k;
-    readonly Segmented tabs=new Segmented(new[]{"Usage","Settings"}) {ShowGlyphs=false,AccessibleName="View"};
     readonly SettingsPage settings;
-    readonly List<Control> usageControls=new List<Control>();
-    const int PageTop=64;
+    const int PanelWidth=1086, PanelHeight=552;
     int S(float v) {return (int)Math.Round(v*k);}
     Rectangle R(int x,int y,int w,int h) {return new Rectangle(S(x),S(y),S(w),S(h));}
     public Detail(Widget owner) {
@@ -989,25 +985,27 @@ class Detail : Form {
         MaximizeBox=false; MinimizeBox=false; DoubleBuffered=true;
         using(var g=CreateGraphics()) k=g.DpiX/96f;
         Font=Art.UiFont((float)Math.Round(14*k),false);
-        ClientSize=new Size(S(730),S(552));
-        tabs.Bounds=R(470,16,240,34);tabs.BackColor=Art.Bg;Controls.Add(tabs);
-        tabs.SelectedChanged+=(s,e)=>ShowTab(tabs.Selected);
-        settings=new SettingsPage(widget,k) {Bounds=new Rectangle(0,S(PageTop),S(730),S(552-PageTop)),Visible=false};
+        AutoScroll=true;
+        AutoScrollMinSize=new Size(S(PanelWidth),S(PanelHeight));
+        ClientSize=AutoScrollMinSize;
+        settings=new SettingsPage(widget,k) {Bounds=R(356,64,730,488)};
         Controls.Add(settings);
-        var close=new Button {Text="Close panel",Bounds=R(20,458,116,34)};
+        AcceptButton=settings.SaveButton;
+        var usageControls=new List<Button>();
+        var close=new Button {Text="Close panel",Bounds=R(20,506,110,34)};
         close.Click+=(s,e)=>Close();
-        var refresh=new Button {Text="Refresh",Bounds=R(472,458,110,34)};
+        var refresh=new Button {Text="Refresh",Bounds=R(138,506,94,34)};
         refresh.Click+=(s,e)=>widget.RefreshUsage();
-        var quit=new Button {Text="Quit widget",Bounds=R(594,458,116,34)};
+        var quit=new Button {Text="Quit widget",Bounds=R(240,506,116,34)};
         quit.Click+=(s,e)=>widget.Quit();
-        usageControls.AddRange(new Control[]{close,refresh,quit});
+        usageControls.AddRange(new[]{close,refresh,quit});
         for(int i=0;i<2;i++) {
             string provider=i==0 ? "claude" : "codex";
-            var renew=new Button {Text=provider=="claude" ? "Reconnect" : "Renew login",Bounds=R(230+i*354,141,110,27)};
+            var renew=new Button {Text=provider=="claude" ? "Reconnect" : "Renew login",Bounds=R(228,74+i*232,116,28)};
             renew.Click+=(s,e)=>RenewLogin(provider);usageControls.Add(renew);
         }
-        foreach(var c in usageControls) {
-            var b=(Button)c;b.FlatStyle=FlatStyle.Flat;b.BackColor=Art.Card;b.FlatAppearance.BorderColor=Art.Line;
+        foreach(var b in usageControls) {
+            b.FlatStyle=FlatStyle.Flat;b.BackColor=Art.Card;b.FlatAppearance.BorderColor=Art.Line;
             b.ForeColor=Art.Ink;b.Cursor=Cursors.Hand;Controls.Add(b);
         }
         KeyPreview=true; KeyDown+=(s,e)=> { if(e.KeyCode==Keys.Escape) Close(); };
@@ -1019,14 +1017,7 @@ class Detail : Form {
         // Dark title bar to match the panel (Windows 10 20H1+ / 11; ignored elsewhere).
         int dark=1; try {Native.DwmSetWindowAttribute(Handle,20,ref dark,4);} catch { }
     }
-    public void UpdateInfoChanged() {tabs.Badge=Updates.UpdateAvailable ? 1 : -1;settings.UpdateInfoChanged();Invalidate();}
-    void ShowTab(string name) {
-        bool showSettings=name=="Settings";
-        tabs.Selected=name;settings.Visible=showSettings;
-        foreach(var c in usageControls) c.Visible=!showSettings;
-        AcceptButton=showSettings ? settings.SaveButton : null;
-        Invalidate();
-    }
+    public void UpdateInfoChanged() {settings.UpdateInfoChanged();Invalidate();}
     internal static bool NeedsClaudeLogin(Provider p, double now) {
         return p!=null && (p.state=="no-credentials" || p.state=="auth-rejected" ||
             (p.loginExpires>0 && p.loginExpires<=now));
@@ -1057,40 +1048,37 @@ class Detail : Form {
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e); var g=e.Graphics; g.SmoothingMode=SmoothingMode.AntiAlias; g.TextRenderingHint=TextRenderingHint.ClearTypeGridFit;
         g.PixelOffsetMode=PixelOffsetMode.HighQuality; g.ScaleTransform(k,k);
-        Art.Text(g,Updates.UpdateAvailable ? Updates.Latest.Tag+" available" : AppVersion.Display,12,Updates.UpdateAvailable ? Art.Accent("codex") : Art.Muted,new Rectangle(270,18,180,24),false,true);
-        if(settings.Visible) {
-            Art.Text(g,"Settings",18,Art.Ink,new Rectangle(20,14,240,25),true);
-            Art.Text(g,"Changes show on the taskbar right away. Save to keep them.",11,Art.Muted,new Rectangle(20,38,440,18));
-            return;
-        }
-        Art.Text(g,"AI AGENTS",18,Art.Ink,new Rectangle(20,14,240,25),true);
-        Art.Text(g,widget.Machine+"  /  quota used · 5 hours then week",11,Art.Muted,new Rectangle(20,38,440,18));
-        using(var strip=Art.Frame(widget.Data,S(626),S(38),false)) g.DrawImage(strip,new Rectangle(52,76,626,38));
+        g.TranslateTransform(AutoScrollPosition.X/k,AutoScrollPosition.Y/k);
+        Art.Text(g,"Usage",18,Art.Ink,new Rectangle(20,14,180,25),true);
+        Art.Text(g,widget.Machine+"  /  quota used · 5 hours then week",11,Art.Muted,new Rectangle(20,38,336,18));
+        Art.Text(g,"Settings",18,Art.Ink,new Rectangle(376,14,240,25),true);
+        Art.Text(g,"Changes show on the taskbar right away. Save to keep them.",11,Art.Muted,new Rectangle(376,38,480,18));
+        Art.Text(g,Updates.UpdateAvailable ? Updates.Latest.Tag+" available" : AppVersion.Display,12,Updates.UpdateAvailable ? Art.Accent("codex") : Art.Muted,new Rectangle(866,18,200,24),false,true);
         for(int i=0;i<2;i++) {
-            string id=i==0 ? "claude" : "codex"; var p=widget.FindProvider(id); int x=20+i*354;
+            string id=i==0 ? "claude" : "codex"; var p=widget.FindProvider(id);
+            int x=20, top=64+i*232;
             Color accent=Art.Accent(id);
-            Art.Round(g,Art.Card,new Rectangle(x,130,336,174),14);
-            Art.Logo(g,id,new Rectangle(x+16,140,24,24));
-            Art.Text(g,id=="claude" ? "Claude" : "Codex",18,accent,new Rectangle(x+48,140,170,28),true);
+            Art.Round(g,Art.Card,new Rectangle(x,top,336,182),10);
+            Art.Logo(g,id,new Rectangle(x+16,top+12,24,24));
+            Art.Text(g,id=="claude" ? "Claude" : "Codex",18,accent,new Rectangle(x+48,top+10,150,28),true);
             var windows=p==null || p.windows==null ? new Quota[0] : p.windows;
             for(int j=0;j<2;j++) {
-                var w=windows.Length>j ? windows[j] : null; int y=176+j*58;
+                var w=windows.Length>j ? windows[j] : null; int y=top+45+j*48;
                 Art.Text(g,j==0 ? "5 hours" : "Week",12,Art.Muted,new Rectangle(x+16,y,184,18));
                 Art.Text(g,Art.Valid(w) ? w.used.ToString("0")+"% used" : "Unavailable",12,Art.UsageColor(w,Art.Ink),new Rectangle(x+220,y,104,18),true);
-                Art.Bar(g,w,accent,new Rectangle(x+16,y+24,304,5));
-                Art.Text(g,Art.Valid(w) ? Art.Countdown(w.reset) : "Waiting for an account reading",11,Art.Muted,new Rectangle(x+16,y+32,304,18));
+                Art.Bar(g,w,accent,new Rectangle(x+16,y+20,304,5));
+                Art.Text(g,Art.Valid(w) ? Art.Countdown(w.reset) : "Waiting for an account reading",11,Art.Muted,new Rectangle(x+16,y+27,304,18));
             }
             Art.Text(g,p==null ? "Reading local usage…" : Art.Number(p.tokens5h)+" tokens / 5h · "+Art.Number(p.tokensWeek)+" / 7d",
-                12,Art.Ink,new Rectangle(x,316,336,22),true);
-            Art.Text(g,widget.StatusFor(p),11,Art.Stale(widget.Data,p) ? Color.FromArgb(240,201,75) : Art.Muted,new Rectangle(x,340,336,20));
+                12,Art.Ink,new Rectangle(x+16,top+138,304,20),true);
+            Art.Text(g,widget.StatusFor(p),11,Art.Stale(widget.Data,p) ? Color.FromArgb(240,201,75) : Art.Muted,new Rectangle(x+16,top+158,304,18));
             if(id=="claude" && p!=null) {
                 var lines=SignInLines(p);
                 for(int r=0;r<lines.Count;r++)
-                    Art.Text(g,lines[r].Item1,11,lines[r].Item2 ? Color.FromArgb(240,201,75) : Art.Muted,new Rectangle(x,362+r*20,336,20));
+                    Art.Text(g,lines[r].Item1,11,lines[r].Item2 ? Color.FromArgb(240,201,75) : Art.Muted,new Rectangle(x,top+186+r*20,336,20));
             }
         }
-        Art.Text(g,"* Last-known quota · token totals cover this PC",10,Art.Muted,new Rectangle(20,410,690,18));
-        using(var pen=new Pen(Color.FromArgb(45,45,53))) g.DrawLine(pen,20,444,710,444);
+        Art.Text(g,"* Last-known quota · token totals cover this PC",10,Art.Muted,new Rectangle(20,482,336,18));
     }
     // When Claude Code's long-lived sign-in runs out (a real /login is due), plus the last change seen.
     static List<Tuple<string,bool>> SignInLines(Provider p) {
@@ -1109,14 +1097,17 @@ class Detail : Form {
         }
         return parts;
     }
-    public void Open(Rectangle bounds,string tab) {
+    public void Open(Rectangle bounds) {
         if(!Visible) {
             settings.Reload();
             var area=Screen.FromRectangle(bounds).WorkingArea;
+            Size desired=SizeFromClientSize(AutoScrollMinSize);
+            Size=new Size(Math.Min(desired.Width,area.Width),Math.Min(desired.Height,area.Height-20));
+            AutoScrollPosition=Point.Empty;
             Location=new Point(Math.Max(area.Left,Math.Min(bounds.Left,area.Right-Width)),
                 bounds.Top > area.Top+Height ? Math.Max(area.Top,bounds.Top-Height-10) : area.Top+10);
         }
-        ShowTab(tab); Show(); Activate(); Invalidate();
+        Show(); Activate(); Invalidate();
     }
 }
 
@@ -1171,8 +1162,7 @@ class Widget : Form {
         DoubleBuffered=true; Width=StripWidth; Height=44; Cursor=Cursors.Hand; AccessibleName="AI agent token usage";
         detail=new Detail(this);
         var menu=new ContextMenuStrip();
-        menu.Items.Add("Usage details",null,(s,e)=>OpenDetails());
-        menu.Items.Add("Settings",null,(s,e)=>OpenSettings());
+        menu.Items.Add("Usage and settings",null,(s,e)=>OpenDetails());
         menu.Items.Add("Quit",null,(s,e)=>Quit()); ContextMenuStrip=menu;
         tray.Icon=trayIcon; tray.Text="Token Taskbar - click to open panel"; tray.ContextMenuStrip=menu; tray.Visible=true;
         tray.MouseClick+=(s,e)=> { if(e.Button==MouseButtons.Left) OpenDetails(); };
@@ -1182,7 +1172,7 @@ class Widget : Form {
             if(started) return;
             started=true;
             StartWorker();
-            if(preview) { Location=new Point(160,160); detail.Open(new Rectangle(160,200,Width,Height),"Usage"); }
+            if(preview) { Location=new Point(160,160); detail.Open(new Rectangle(160,200,Width,Height)); }
             else { Hide(); DockToTaskbar(); }
         };
         timer.Interval=1000; timer.Tick+=(s,e)=> {
@@ -1196,7 +1186,7 @@ class Widget : Form {
             if(Updates.Revision!=updateRevision) {updateRevision=Updates.Revision;detail.UpdateInfoChanged();}
             if(!preview && (!IsHandleCreated || ticks%6==0)) DockToTaskbar();
             if((worker==null || worker.HasExited) && Art.Now-lastRestart>30) StartWorker();
-            tray.Text=Updates.UpdateAvailable ? "Token Taskbar - "+Updates.Latest.Tag+" available in Settings" : Settings.Enabled ? "Token Taskbar - click for panel / Settings" : "Token Taskbar (widget off) - click for panel";
+            tray.Text=Updates.UpdateAvailable ? "Token Taskbar - "+Updates.Latest.Tag+" available in Settings" : Settings.Enabled ? "Token Taskbar - click for usage and settings" : "Token Taskbar (widget off) - click for panel";
         }; timer.Start();
     }
     double lastManualRefresh;
@@ -1224,9 +1214,6 @@ class Widget : Form {
             worker.Start(); worker.BeginOutputReadLine(); worker.BeginErrorReadLine();
         } catch { workerError="Collector unavailable · retrying"; }
     }
-    public void OpenSettings() {
-        detail.Open(PanelAnchor(),"Settings");
-    }
     // Shows settings on the taskbar without writing them.
     public void PreviewSettings(WidgetSettings value) {
         value.Normalize();Settings=value;
@@ -1243,7 +1230,7 @@ class Widget : Form {
         Placement=value; if(PlacementChanged!=null) PlacementChanged(this,EventArgs.Empty);
     }
     Rectangle PanelAnchor() { return slot.IsEmpty ? new Rectangle(Screen.PrimaryScreen.WorkingArea.Right-400,Screen.PrimaryScreen.WorkingArea.Bottom,228,44) : slot; }
-    void OpenDetails() { detail.Open(PanelAnchor(),"Usage"); }
+    void OpenDetails() { detail.Open(PanelAnchor()); }
     void DockToTaskbar() {
         if(scanning || closing) return;
         if(!Settings.Enabled) {
@@ -1304,7 +1291,7 @@ class Widget : Form {
         // Layered-window alpha hit testing routes only painted pixels here.
         // Handle release directly: WinForms MouseClick may be lost after Explorer reparenting.
         if(message.Msg==0x0202) {
-            ui.Post(_=> {if(!closing && !IsDisposed) OpenSettings();},null);
+            ui.Post(_=> {if(!closing && !IsDisposed) OpenDetails();},null);
             message.Result=IntPtr.Zero;return;
         }
         base.WndProc(ref message);
@@ -1501,7 +1488,12 @@ static class Program {
             }
             var release=Updates.Parse("{\"tag_name\":\"v0.2.3\",\"body\":\"Fixes\"}");
             if(release.Error!=null || release.Version!=new Version(0,2,3) || release.Tag!="v0.2.3" || release.Notes!="Fixes") throw new Exception("Release parse failed");
-            if(Updates.NewestSection("# Notes\r\n\r\n## v0.2.3\r\n\r\nNew\r\n\r\n## v0.2.2\r\n\r\nOld")!="## v0.2.3\n\nNew" || Updates.NewestSection("Plain")!="Plain") throw new Exception("Release notes trim failed");
+            if(Updates.NewestSection("# Notes\r\n\r\n## v0.2.4
+
+- Usage and settings now open side by side. Adjust the widget while keeping Claude and Codex usage in view. Save keeps your changes and Undo restores your previous settings.
+- The popup header shows when an update is available. If you are upgrading from v0.2.2, you can install future releases directly from Settings.
+
+## v0.2.3\r\n\r\nNew\r\n\r\n## v0.2.2\r\n\r\nOld")!="## v0.2.3\n\nNew" || Updates.NewestSection("Plain")!="Plain") throw new Exception("Release notes trim failed");
             if(Updates.Parse("junk").Error==null || Updates.Parse("{\"tag_name\":\"nightly\"}").Error==null) throw new Exception("Bad release accepted");
             if(Updates.IsNewer(AppVersion.Current) || !Updates.IsNewer(new Version(AppVersion.Current.Major,AppVersion.Current.Minor,AppVersion.Current.Build+1))) throw new Exception("Version comparison failed");
             var statusPath=Path.Combine(Path.GetTempPath(),"TokenTaskbar-update-status-"+Guid.NewGuid()+".json");
